@@ -85,24 +85,24 @@ if __name__ == "__main__":
 
  # %% FINDIND AND USING A BETTER THRESHOLD
 
-model_pro = TunedThresholdClassifierCV(
+    model_pro = TunedThresholdClassifierCV(
     estimator=model, scoring="f1",cv=5,
-)
+    )
 
-model_pro.fit(X_train,y_train)
-y_pro_pred = model_pro.predict(X_test)
+    model_pro.fit(X_train,y_train)
+    y_pro_pred = model_pro.predict(X_test)
 
-print(model_pro.best_threshold_)
-print(model_pro.best_score_)
+    print(model_pro.best_threshold_)
+    print(model_pro.best_score_)
 # %% LOGISTIC REGRRESION WITH TRESHHOLD 0.29
 
-model_029 = FixedThresholdClassifier(estimator=clone(model),threshold=0.29,)
-model_029.fit(X_train,y_train)
+    model_029 = FixedThresholdClassifier(estimator=clone(model),threshold=0.29,)
+    model_029.fit(X_train,y_train)
 
-y_029_pred = model_029.predict(X_test)
-y_train_pred_029 = model_029.predict(X_train)
+    y_029_pred = model_029.predict(X_test)
+    y_train_pred_029 = model_029.predict(X_train)
 
-print("Logistics regression with 0.29 cutoff threshold")
-metrics_on_testing(y_test,y_029_pred)
-metrics_on_training(y_train,y_train_pred_029)
-confusio_matrix(y_test,y_029_pred)
+    print("Logistics regression with 0.29 cutoff threshold")
+    metrics_on_testing(y_test,y_029_pred)
+    metrics_on_training(y_train,y_train_pred_029)
+    confusio_matrix(y_test,y_029_pred)
