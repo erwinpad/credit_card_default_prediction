@@ -37,6 +37,7 @@ def outliers(df,columns):
      q3 = values.quantile(0.75)
      iqr = q3 - q1 
      outlier_values = values.lt(q1-1.5*iqr) | values.gt(q3 + 1.5 * iqr)
+     print()
      print(outlier_values.sum())
 
 ## CORRELATION
