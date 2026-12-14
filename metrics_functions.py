@@ -47,7 +47,7 @@ def plot_roc_curve(y, y_proba, model_name="Logistic Regression"):
     plt.tight_layout()
     plt.show()
 
-def stratified_k_fold(model,X_train,y_train,model_name,n,r_e=42):
+def stratified_k_fold(model,X_train,y_train,model_name,n,r_e):
     
     cv=StratifiedKFold(n_splits=n,shuffle=True,random_state=r_e)
     scoring={
