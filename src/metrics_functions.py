@@ -47,38 +47,31 @@ def plot_roc_curve(y, y_proba, model_name="Logistic Regression"):
     plt.tight_layout()
     plt.show()
 
-def stratified_k_fold(model,X_train,y_train,model_name,n,r_e=42):
-    
-    cv=StratifiedKFold(n_splits=n,shuffle=True,random_state=r_e)
-    scoring={
+def stratified_k_fold(model, X_train, y_train, model_name, n, r_e=42):
+    cv = StratifiedKFold(n_splits=n, shuffle=True, random_state=r_e)
+    scoring = {
         "accuracy": "accuracy",
         "precision": "precision",
         "recall": "recall",
         "specificity": make_scorer(recall_score, pos_label=0),
         "f1": "f1",
     }
-    scores = cross_validate(model,X_train,y_train,cv=cv,scoring=scoring)
-    summary = {"Model": model_name,
-               "Accuracy mean": round(scores["test_accuracy"].mean(),4),
-               "Accuracy std": round(scores["test_accuracy"].std(),4),
-               "Precision mean": round(scores["test_precision"].mean(),4),
-               "Precision std": round(scores["test_precision"].std(),4),
-               "Recall mean": round(scores["test_recall"].mean(),4),
-               "Recall std": round(scores["test_recall"].std(),4),
-               "Specificity mean": round(scores["test_specificity"].mean(),4),
-               "Specificity std": round(scores["test_specificity"].std(),4),
-               "F1 mean": round(scores["test_f1"].mean(),4),
-               "F1 std": round(scores["test_f1"].std(),4),
-               }
+    scores = cross_validate(model, X_train, y_train, cv=cv, scoring=scoring)
+
     metric_names = ["Accuracy", "Precision", "Recall", "Specificity", "F1"]
+    metric_keys = [
+        "test_accuracy",
+        "test_precision",
+        "test_recall",
+        "test_specificity",
+        "test_f1",
+    ]
     cross_val_metrics = pd.DataFrame(
         {
-            "Mean": [summary[f"{m} mean"] for m in metric_names],
-            "Std": [summary[f"{m} std"] for m in metric_names],
+            "Mean": [round(scores[k].mean(), 4) for k in metric_keys],
+            "Std": [round(scores[k].std(), 4) for k in metric_keys],
         },
         index=metric_names,
     )
     print(f"\n[{model_name}]")
     print(cross_val_metrics)
-
-    return summary

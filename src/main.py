@@ -7,7 +7,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
-from sklearn.model_selection import GridSearchCV, StratifiedKFold, RandomizedSearchCV, train_test_split, TunedThresholdClassifierCV, FixedThresholdClassifier
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, RandomizedSearchCV, train_test_split, TunedThresholdClassifierCV
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
@@ -57,12 +57,12 @@ if __name__ == "__main__":
         ("LogisticRegression",LogisticRegression(max_iter=1000)),
     ]
     )
-
+    ## CV
     stratified_k_fold(lg_model,X_train,y_train,"LogisticRegression",5,42)
 
     lg_model.fit(X_train,y_train)
     
-# %% PREDICTIONS AND PROBABILITIES
+    # %% PREDICTIONS AND PROBABILITIES
     y_pred = lg_model.predict(X_test)
     y_train_pred = lg_model.predict(X_train)
     probabilities = lg_model.predict_proba(X_test)
@@ -99,13 +99,15 @@ if __name__ == "__main__":
     )
 
     model_pro.fit(X_train,y_train)
+    #CV
+    stratified_k_fold(model_pro, X_train, y_train, "LogisticRegression Tuned", 5, 42)
+
     y_pro_pred = model_pro.predict(X_test)
     y_train_pro_pred = model_pro.predict(X_train)
     print(model_pro.best_threshold_)
     print(model_pro.best_score_)
+
     # %% LOGISTIC REGRRESION WITH TRESHHOLD 0.29
-
-
     print(f"Logistic Regression with {model_pro.best_threshold_:.2f} cutoff threshold")
     metrics_on_testing(y_test,y_pro_pred)
     metrics_on_training(y_train,y_train_pro_pred)
@@ -149,13 +151,14 @@ if __name__ == "__main__":
     print(f"Best RF CV F1-Score:{rf_param_search.best_score_:.4f}")
    
     result_rf=pd.DataFrame(rf_param_search.cv_results_)
-    print(result_rf.sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]].head())
+    print(
+            result_rf.sort_values("rank_test_f1")[
+            ["params", "mean_test_f1", "std_test_f1", "mean_test_precision", "mean_test_recall", "mean_test_roc_auc"]
+            ].head()
+         )
 
-    # %% Validating
+    # %% COEFFICIENTS
    
-    stratified_k_fold(best_rf,X_train,y_train, "Random Forest Tunned",5,42)
-
-
     feature_names = best_rf.named_steps["ColTransformer"].get_feature_names_out()
 
     importances = pd.Series(
@@ -165,7 +168,7 @@ if __name__ == "__main__":
 
     print("\nFeature importances:\n",importances)
 
-    # %%
+    # %% PREDICTING AND VALIDATION
     y_rf_pred = best_rf.predict(X_test)
     y_rf_train_pred = best_rf.predict(X_train)
     rf_probabilites = best_rf.predict_proba(X_test)
@@ -199,21 +202,25 @@ if __name__ == "__main__":
         estimator = hgb_model,
         param_distributions= hgb_param_distributions,
         n_iter=15,
-        scoring="f1",
+        scoring=["f1", "precision", "recall", "roc_auc"],
+        refit="f1",
         cv=StratifiedKFold(n_splits=5,shuffle=True,random_state=42),
         random_state=42,
         n_jobs=-1,
         verbose=1,
     )
     hgb_param_search.fit(X_train, y_train)
-
+    ## TUNNING
     best_hgb = hgb_param_search.best_estimator_
     print("Best HGB Hyperparameters:",hgb_param_search.best_params_)
     print(f"Best CV f1 score:{hgb_param_search.best_score_:.4f}")
 
     result_hgb = pd.DataFrame(hgb_param_search.cv_results_)
-    print(result_hgb.sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]].head())
-
+    print(
+            result_hgb.sort_values("rank_test_f1")[
+            ["params", "mean_test_f1", "std_test_f1", "mean_test_precision", "mean_test_recall", "mean_test_roc_auc"]
+            ].head()
+         )
     y_pred_hgb = best_hgb.predict(X_test)
     y_train_pred_hgb = best_hgb.predict(X_train)
     probabilities_hgb = best_hgb.predict_proba(X_test)
@@ -225,42 +232,51 @@ if __name__ == "__main__":
 
     # %% SUPPORT VECTOR MACHINE
     svm_model = Pipeline(steps=[
-        ("ColTransformer",col_transformer),
-        ("SVM",SVC(kernel="rbf",cache_size=1000,random_state=42)),
+    ("ColTransformer", col_transformer),
+    ("SVM", SVC(kernel="rbf", cache_size=200, tol=1e-2, random_state=42)),
     ])
 
-    stratified_k_fold(svm_model,X_train,y_train,"SVM",5,42)
-
-    svm_param_distributions = [
-        {
-            "SVM__kernel": ["rbf"],
-            "SVM__C": [0.1,1,10],
-            "SVM__gamma":["scale",0.01,0.1],
-            "SVM__class_weight":[None,"balanced"],
-        },
-        {
-            "SVM__kernel": ["linear"],
-            "SVM__C": [0.1,1,10],
-            "SVM__class_weight":[None,"balanced"],
-        },
-    ]
-
-    svm_param_search = GridSearchCV(
-        estimator=svm_model,
-        param_grid=svm_param_distributions,
-        scoring="f1",
-        cv=StratifiedKFold(n_splits=5,shuffle=True,random_state=42),
-        n_jobs=-1,
-        verbose=2,
+# 1. Stratified subsample JUST for hyperparameter search
+    X_sub, _, y_sub, _ = train_test_split(
+    X_train, y_train,
+    train_size=8000,
+    stratify=y_train,
+    random_state=42,
     )
 
-    svm_param_search.fit(X_train,y_train)
+# 2. Drop slow linear kernel from SVC (test LinearSVC separately if desired)
+    svm_param_grid = {
+    "SVM__kernel": ["rbf"],
+    "SVM__C": [0.1, 1, 10],
+    "SVM__gamma": ["scale", 0.01, 0.1],
+    "SVM__class_weight": [None, "balanced"],
+    }
 
-    best_svm = svm_param_search.best_estimator_
+    svm_param_search = GridSearchCV(
+    estimator=svm_model,
+    param_grid=svm_param_grid,
+    scoring=["f1", "precision", "recall", "roc_auc"],
+    refit="f1",
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    n_jobs=-1,
+    verbose=2,
+    )
+
+    svm_param_search.fit(X_sub, y_sub)
+
     print("Best SVM Hyperparameters:", svm_param_search.best_params_)
-    print(f"Best SVM CV F1-Score: {svm_param_search.best_score_:.4f}")
+    print(f"Best SVM Subsample CV F1-Score: {svm_param_search.best_score_:.4f}")
     result_svm = pd.DataFrame(svm_param_search.cv_results_)
-    print(result_svm.sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]].head())
+    print(
+    result_svm.sort_values("rank_test_f1")[
+        ["params", "mean_test_f1", "std_test_f1", "mean_test_precision", "mean_test_recall", "mean_test_roc_auc"]
+    ].head()
+    )
+
+    # 3. Refit the winning hyperparameters on the FULL X_train (same 5-fold CV for fair comparison)
+    best_svm = svm_param_search.best_estimator_
+    stratified_k_fold(best_svm, X_train, y_train, "SVM (tuned)", 5, 42)
+    best_svm.fit(X_train, y_train)
 
     y_pred_svm = best_svm.predict(X_test)
     y_train_pred_svm = best_svm.predict(X_train)
@@ -269,13 +285,11 @@ if __name__ == "__main__":
     metrics_on_training(y_train, y_train_pred_svm)
     confusio_matrix(y_test, y_pred_svm)
 
-   
-    best_svm_proba = best_svm.set_params(SVM__probability=True)
-    best_svm_proba.fit(X_train, y_train)
-    probabilities_svm = best_svm_proba.predict_proba(X_test)
-    plot_roc_curve(y_test, probabilities_svm[:, 1], model_name="SVM")
+    # 4. Fast ROC curve without Platt-scaling 5-fold CV
+    scores_svm = best_svm.decision_function(X_test)
+    plot_roc_curve(y_test, scores_svm, model_name="SVM")
 
-# %% NAIVE BAYES
+    # %% NAIVE BAYES
     nb_model = Pipeline(steps=[
     ("ColTransformer", col_transformer),
     ("NB", GaussianNB()),
@@ -293,7 +307,8 @@ if __name__ == "__main__":
     nb_param_search = GridSearchCV(
     estimator=nb_model,
     param_grid=nb_param_grid,
-    scoring="f1",
+    scoring=["f1", "precision", "recall", "roc_auc"],
+    refit="f1",
     cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
     n_jobs=-1,
     verbose=1,
@@ -301,16 +316,18 @@ if __name__ == "__main__":
 
     nb_param_search.fit(X_train, y_train)
 
-    # %% NAIVE BAYES - RESULTS & FINAL EVALUATION
+    
     best_nb = nb_param_search.best_estimator_
     print("Best NB Hyperparameters:", nb_param_search.best_params_)
     print(f"Best NB CV F1-Score: {nb_param_search.best_score_:.4f}")
 
     result_nb = pd.DataFrame(nb_param_search.cv_results_)
     print(
-    result_nb.sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]].head()
-    )
-
+            result_nb.sort_values("rank_test_f1")[
+            ["params", "mean_test_f1", "std_test_f1", "mean_test_precision", "mean_test_recall", "mean_test_roc_auc"]
+            ].head()
+         )
+    # %% NAIVE BAYES - RESULTS & FINAL EVALUATION
     y_pred_nb = best_nb.predict(X_test)
     y_train_pred_nb = best_nb.predict(X_train)
     probabilities_nb = best_nb.predict_proba(X_test)
@@ -339,7 +356,8 @@ if __name__ == "__main__":
     knn_param_search = GridSearchCV(
     estimator=knn_model,
     param_grid=knn_param_grid,
-    scoring="f1",
+    scoring=["f1", "precision", "recall", "roc_auc"],
+    refit="f1",
     cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
     n_jobs=-1,
     verbose=1,
@@ -354,10 +372,10 @@ if __name__ == "__main__":
 
     result_knn = pd.DataFrame(knn_param_search.cv_results_)
     print(
-    result_knn.sort_values("rank_test_score")[
-        ["params", "mean_test_score", "std_test_score"]
-    ].head()
-    )
+            result_knn.sort_values("rank_test_f1")[
+            ["params", "mean_test_f1", "std_test_f1", "mean_test_precision", "mean_test_recall", "mean_test_roc_auc"]
+            ].head()
+         )
 
     y_pred_knn = best_knn.predict(X_test)
     y_train_pred_knn = best_knn.predict(X_train)
@@ -367,3 +385,4 @@ if __name__ == "__main__":
     metrics_on_training(y_train, y_train_pred_knn)
     confusio_matrix(y_test, y_pred_knn)
     plot_roc_curve(y_test, probabilities_knn[:, 1], model_name="KNN")
+# %%
