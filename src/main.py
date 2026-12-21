@@ -1,12 +1,13 @@
 # %%
 import pandas as pd
 import numpy as np
+from pathlib import Path
 
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
-from sklearn.model_selection import GridSearchCV, StratifiedKFold,RandomizedSearchCV, train_test_split, TunedThresholdClassifierCV, FixedThresholdClassifier
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, RandomizedSearchCV, train_test_split, TunedThresholdClassifierCV, FixedThresholdClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
@@ -19,7 +20,8 @@ from metrics_functions import (plot_roc_curve,metrics_on_training,metrics_on_tes
 # %%
 
 if __name__ == "__main__":
-    df = pd.read_excel("D:/Visual Codes/Credit_Fraud/data/default of credit card clients.xlsx",header=1)
+    BASE_DIR = Path(__file__).resolve().parent.parent
+    df = pd.read_excel(BASE_DIR / "data" / "default of credit card clients.xlsx", header=1)
     summary(df)
     x_distributions(df)
     null_invalid_duplicates(df)
@@ -93,7 +95,7 @@ if __name__ == "__main__":
  # %% FINDIND AND USING A BETTER THRESHOLD
 
     model_pro = TunedThresholdClassifierCV(
-        estimator=lg_model, scoring="f1",cv=5,
+        estimator=lg_model, scoring="f1",cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
     )
 
     model_pro.fit(X_train,y_train)
@@ -104,7 +106,7 @@ if __name__ == "__main__":
     # %% LOGISTIC REGRRESION WITH TRESHHOLD 0.29
 
 
-    print("Logistics regression with 0.29 cutoff threshold")
+    print(f"Logistic Regression with {model_pro.best_threshold_:.2f} cutoff threshold")
     metrics_on_testing(y_test,y_pro_pred)
     metrics_on_training(y_train,y_train_pro_pred)
     confusio_matrix(y_test,y_pro_pred)
@@ -125,19 +127,20 @@ if __name__ == "__main__":
         "RandomForest__max_features": ["sqrt", "log2", 0.5],
         "RandomForest__class_weight": [None, "balanced", "balanced_subsample"],
     }
-    
+    #%% TUNNING
     rf_param_search = RandomizedSearchCV(
         estimator=rf_model,
         param_distributions=param_distributions,
         n_iter=10,
-        scoring= "f1",
+        scoring=["f1", "precision", "recall", "roc_auc"],
+        refit="f1",
         cv=StratifiedKFold(n_splits=5,shuffle=True,random_state=42),
         random_state=42,
         n_jobs=-1,
         verbose=1,
     )
     rf_param_search.fit(X_train,y_train)
-    # %%
+    
     best_rf = rf_param_search.best_estimator_
     rf_step = best_rf.named_steps["RandomForest"]
     print(f"OOB Accuracy: {rf_step.oob_score_:.4f}")
@@ -146,14 +149,14 @@ if __name__ == "__main__":
     print(f"Best RF CV F1-Score:{rf_param_search.best_score_:.4f}")
    
     result_rf=pd.DataFrame(rf_param_search.cv_results_)
-    result_rf.sort_values("rank_test_score").head()
+    print(result_rf.sort_values("rank_test_score")[["params", "mean_test_score", "std_test_score"]].head())
 
     # %% Validating
    
     stratified_k_fold(best_rf,X_train,y_train, "Random Forest Tunned",5,42)
 
 
-    feature_names = rf_model.named_steps["ColTransformer"].get_feature_names_out()
+    feature_names = best_rf.named_steps["ColTransformer"].get_feature_names_out()
 
     importances = pd.Series(
     best_rf.named_steps["RandomForest"].feature_importances_,
@@ -318,49 +321,49 @@ if __name__ == "__main__":
     plot_roc_curve(y_test, probabilities_nb[:, 1], model_name="GaussianNB")
 
 
-# %% KNN
-knn_model = Pipeline(steps=[
+    # %% KNN
+    knn_model = Pipeline(steps=[
     ("ColTransformer", col_transformer),
     ("KNN", KNeighborsClassifier()),
-])
+    ])
 
-stratified_k_fold(knn_model, X_train, y_train, "KNN", 5, 42)
+    stratified_k_fold(knn_model, X_train, y_train, "KNN", 5, 42)
 
-# %% TUNNING
-knn_param_grid = {
+    # %% TUNNING
+    knn_param_grid = {
     "KNN__n_neighbors": [5, 11, 15, 25, 35, 51],
     "KNN__weights": ["uniform", "distance"],
     "KNN__p": [1, 2],  # 1 = Manhattan, 2 = Euclidean
-}
+    }
 
-knn_param_search = GridSearchCV(
+    knn_param_search = GridSearchCV(
     estimator=knn_model,
     param_grid=knn_param_grid,
     scoring="f1",
     cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
     n_jobs=-1,
     verbose=1,
-)
+    )
 
-knn_param_search.fit(X_train, y_train)
+    knn_param_search.fit(X_train, y_train)
 
-# %% KNN EVALUATION
-best_knn = knn_param_search.best_estimator_
-print("Best KNN Hyperparameters:", knn_param_search.best_params_)
-print(f"Best KNN CV F1-Score: {knn_param_search.best_score_:.4f}")
+    # %% KNN EVALUATION
+    best_knn = knn_param_search.best_estimator_
+    print("Best KNN Hyperparameters:", knn_param_search.best_params_)
+    print(f"Best KNN CV F1-Score: {knn_param_search.best_score_:.4f}")
 
-result_knn = pd.DataFrame(knn_param_search.cv_results_)
-print(
+    result_knn = pd.DataFrame(knn_param_search.cv_results_)
+    print(
     result_knn.sort_values("rank_test_score")[
         ["params", "mean_test_score", "std_test_score"]
     ].head()
-)
+    )
 
-y_pred_knn = best_knn.predict(X_test)
-y_train_pred_knn = best_knn.predict(X_train)
-probabilities_knn = best_knn.predict_proba(X_test)
+    y_pred_knn = best_knn.predict(X_test)
+    y_train_pred_knn = best_knn.predict(X_train)
+    probabilities_knn = best_knn.predict_proba(X_test)
 
-metrics_on_testing(y_test, y_pred_knn)
-metrics_on_training(y_train, y_train_pred_knn)
-confusio_matrix(y_test, y_pred_knn)
-plot_roc_curve(y_test, probabilities_knn[:, 1], model_name="KNN")
+    metrics_on_testing(y_test, y_pred_knn)
+    metrics_on_training(y_train, y_train_pred_knn)
+    confusio_matrix(y_test, y_pred_knn)
+    plot_roc_curve(y_test, probabilities_knn[:, 1], model_name="KNN")
