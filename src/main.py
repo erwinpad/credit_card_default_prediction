@@ -236,7 +236,7 @@ if __name__ == "__main__":
     ("SVM", SVC(kernel="rbf", cache_size=200, tol=1e-2, random_state=42)),
     ])
 
-# 1. Stratified subsample JUST for hyperparameter search
+    # splitting
     X_sub, _, y_sub, _ = train_test_split(
     X_train, y_train,
     train_size=8000,
@@ -244,7 +244,7 @@ if __name__ == "__main__":
     random_state=42,
     )
 
-# 2. Drop slow linear kernel from SVC (test LinearSVC separately if desired)
+    # TUNNING
     svm_param_grid = {
     "SVM__kernel": ["rbf"],
     "SVM__C": [0.1, 1, 10],
@@ -273,7 +273,7 @@ if __name__ == "__main__":
     ].head()
     )
 
-    # 3. Refit the winning hyperparameters on the FULL X_train (same 5-fold CV for fair comparison)
+    ## REFITTING USING THE BEST PARAMERETS
     best_svm = svm_param_search.best_estimator_
     stratified_k_fold(best_svm, X_train, y_train, "SVM (tuned)", 5, 42)
     best_svm.fit(X_train, y_train)
@@ -281,11 +281,12 @@ if __name__ == "__main__":
     y_pred_svm = best_svm.predict(X_test)
     y_train_pred_svm = best_svm.predict(X_train)
 
+    #METRICS
     metrics_on_testing(y_test, y_pred_svm)
     metrics_on_training(y_train, y_train_pred_svm)
     confusio_matrix(y_test, y_pred_svm)
 
-    # 4. Fast ROC curve without Platt-scaling 5-fold CV
+    
     scores_svm = best_svm.decision_function(X_test)
     plot_roc_curve(y_test, scores_svm, model_name="SVM")
 
@@ -297,7 +298,7 @@ if __name__ == "__main__":
 
     stratified_k_fold(nb_model, X_train, y_train, "GaussianNB", 5, 42)
 
-    # %% NAIVE BAYES - GRID SEARCH TUNING
+    # %% TUNNING
 
     nb_param_grid = {
     "NB__var_smoothing": np.logspace(-9, 0, 10),
@@ -327,7 +328,7 @@ if __name__ == "__main__":
             ["params", "mean_test_f1", "std_test_f1", "mean_test_precision", "mean_test_recall", "mean_test_roc_auc"]
             ].head()
          )
-    # %% NAIVE BAYES - RESULTS & FINAL EVALUATION
+    # %% PREDICTING USING THE BEST PARAM
     y_pred_nb = best_nb.predict(X_test)
     y_train_pred_nb = best_nb.predict(X_train)
     probabilities_nb = best_nb.predict_proba(X_test)
@@ -385,4 +386,3 @@ if __name__ == "__main__":
     metrics_on_training(y_train, y_train_pred_knn)
     confusio_matrix(y_test, y_pred_knn)
     plot_roc_curve(y_test, probabilities_knn[:, 1], model_name="KNN")
-# %%
