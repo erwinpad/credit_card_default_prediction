@@ -2,6 +2,7 @@
 import pandas as pd
 import numpy as np
 
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.naive_bayes import GaussianNB
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
@@ -315,3 +316,51 @@ if __name__ == "__main__":
     metrics_on_training(y_train, y_train_pred_nb)
     confusio_matrix(y_test, y_pred_nb)
     plot_roc_curve(y_test, probabilities_nb[:, 1], model_name="GaussianNB")
+
+
+# %% KNN
+knn_model = Pipeline(steps=[
+    ("ColTransformer", col_transformer),
+    ("KNN", KNeighborsClassifier()),
+])
+
+stratified_k_fold(knn_model, X_train, y_train, "KNN", 5, 42)
+
+# %% TUNNING
+knn_param_grid = {
+    "KNN__n_neighbors": [5, 11, 15, 25, 35, 51],
+    "KNN__weights": ["uniform", "distance"],
+    "KNN__p": [1, 2],  # 1 = Manhattan, 2 = Euclidean
+}
+
+knn_param_search = GridSearchCV(
+    estimator=knn_model,
+    param_grid=knn_param_grid,
+    scoring="f1",
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    n_jobs=-1,
+    verbose=1,
+)
+
+knn_param_search.fit(X_train, y_train)
+
+# %% KNN EVALUATION
+best_knn = knn_param_search.best_estimator_
+print("Best KNN Hyperparameters:", knn_param_search.best_params_)
+print(f"Best KNN CV F1-Score: {knn_param_search.best_score_:.4f}")
+
+result_knn = pd.DataFrame(knn_param_search.cv_results_)
+print(
+    result_knn.sort_values("rank_test_score")[
+        ["params", "mean_test_score", "std_test_score"]
+    ].head()
+)
+
+y_pred_knn = best_knn.predict(X_test)
+y_train_pred_knn = best_knn.predict(X_train)
+probabilities_knn = best_knn.predict_proba(X_test)
+
+metrics_on_testing(y_test, y_pred_knn)
+metrics_on_training(y_train, y_train_pred_knn)
+confusio_matrix(y_test, y_pred_knn)
+plot_roc_curve(y_test, probabilities_knn[:, 1], model_name="KNN")
